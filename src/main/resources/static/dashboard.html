@@ -1,0 +1,389 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamLite Dashboard</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #f2f5fb;
+            color: #222;
+            padding: 30px;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: auto;
+        }
+
+        header {
+            background: #244caa;
+            color: white;
+            padding: 25px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+        }
+
+        header h1 {
+            margin-bottom: 8px;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 3px 12px rgba(0,0,0,0.08);
+        }
+
+        .card h2 {
+            margin-bottom: 18px;
+            color: #244caa;
+        }
+
+        .details p {
+            margin: 12px 0;
+            font-size: 16px;
+        }
+
+        .status {
+            color: green;
+            font-weight: bold;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background: #eaf0ff;
+        }
+
+        button {
+            background: #244caa;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+
+        button:hover {
+            background: #17377f;
+        }
+
+        .logout-button {
+            background: #dc3545;
+            margin-left: 10px;
+        }
+
+        .message {
+            margin-top: 15px;
+            color: #555;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 12px;
+            }
+
+            .card {
+                overflow-x: auto;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <header>
+        <h1>StreamLite</h1>
+        <p id="welcomeMessage">Checking login session...</p>
+    </header>
+
+    <div class="card">
+        <h2>My Active Subscription</h2>
+
+        <div class="details" id="activeDetails">
+            Loading subscription details...
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Subscription History</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Plan</th>
+                    <th>Start Date</th>
+                    <th>Expiry Date</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+
+            <tbody id="historyBody">
+                <tr>
+                    <td colspan="4">Loading history...</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p class="message" id="historyMessage"></p>
+    </div>
+
+    <button onclick="loadDashboard()">Refresh Dashboard</button>
+
+    <button class="logout-button" onclick="logout()">
+        Logout
+    </button>
+
+</div>
+
+<script>
+
+    let userId = null;
+
+    // STEP 1: Verify server-side login session
+
+    async function checkLoginSession() {
+
+        try {
+
+            const response = await fetch("/api/users/me", {
+                method: "GET",
+                credentials: "same-origin"
+            });
+
+            if (response.status === 401) {
+
+                alert("Your session has expired. Please login again.");
+
+                window.location.href = "login.html";
+                return;
+
+            }
+
+            if (!response.ok) {
+                throw new Error("Unable to verify login session.");
+            }
+
+            const user = await response.json();
+
+            // Get user ID from the server session
+
+            userId = user.userId;
+
+            // Display the user's name
+
+            const fullName =
+                sessionStorage.getItem("fullName") || "User";
+
+            document.getElementById("welcomeMessage").innerText =
+                "Welcome, " + fullName + "!";
+
+            // Load subscription information
+
+            await loadDashboard();
+
+        } catch (error) {
+
+            document.getElementById("welcomeMessage").innerText =
+                "Unable to verify your login.";
+
+            document.getElementById("activeDetails").textContent =
+                error.message;
+
+        }
+    }
+
+
+    // STEP 2: Load active subscription
+
+    async function loadActiveSubscription() {
+
+        const details = document.getElementById("activeDetails");
+
+        try {
+
+            const response = await fetch(
+                `/api/subscriptions/active/${userId}`,
+                {
+                    credentials: "same-origin"
+                }
+            );
+
+            if (!response.ok) {
+                details.textContent = "No active subscription found.";
+                return;
+            }
+
+            const subscription = await response.json();
+
+            details.innerHTML = `
+                <p><strong>Plan:</strong> ${subscription.planName}</p>
+                <p><strong>Price:</strong> ₹${subscription.price}</p>
+                <p><strong>Start Date:</strong> ${subscription.startDate}</p>
+                <p><strong>Expiry Date:</strong> ${subscription.expiryDate}</p>
+                <p><strong>Status:</strong>
+                    <span class="status">${subscription.status}</span>
+                </p>
+            `;
+
+        } catch (error) {
+
+            details.textContent = "Unable to load subscription.";
+
+        }
+    }
+
+
+    // STEP 3: Load subscription history
+
+    async function loadSubscriptionHistory() {
+
+        const historyBody = document.getElementById("historyBody");
+
+        try {
+
+            const response = await fetch(
+                `/api/subscriptions/user/${userId}`,
+                {
+                    credentials: "same-origin"
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("Unable to load subscription history.");
+            }
+
+            const subscriptions = await response.json();
+
+            historyBody.innerHTML = "";
+
+            if (subscriptions.length === 0) {
+
+                historyBody.innerHTML = `
+                    <tr>
+                        <td colspan="4">No subscriptions found.</td>
+                    </tr>
+                `;
+
+                return;
+            }
+
+            subscriptions.forEach(subscription => {
+
+                const row = document.createElement("tr");
+
+                [
+                    subscription.planName,
+                    subscription.startDate,
+                    subscription.expiryDate,
+                    subscription.status
+                ].forEach(value => {
+
+                    const cell = document.createElement("td");
+
+                    cell.textContent = value ?? "-";
+
+                    row.appendChild(cell);
+
+                });
+
+                historyBody.appendChild(row);
+
+            });
+
+        } catch (error) {
+
+            historyBody.innerHTML = `
+                <tr>
+                    <td colspan="4">${error.message}</td>
+                </tr>
+            `;
+
+        }
+    }
+
+
+    // STEP 4: Refresh dashboard
+
+    async function loadDashboard() {
+
+        if (userId === null) {
+            return;
+        }
+
+        await Promise.all([
+            loadActiveSubscription(),
+            loadSubscriptionHistory()
+        ]);
+
+    }
+
+
+    // STEP 5: Logout
+
+    async function logout() {
+
+        try {
+
+            const response = await fetch("/api/users/logout", {
+
+                method: "POST",
+
+                credentials: "same-origin"
+
+            });
+
+            if (response.ok) {
+
+                sessionStorage.clear();
+
+                alert("Logout successful!");
+
+                window.location.href = "login.html";
+
+            } else {
+
+                alert("Unable to logout. Please try again.");
+
+            }
+
+        } catch (error) {
+
+            alert("Server error during logout.");
+
+        }
+
+    }
+
+
+    // Start dashboard by checking session
+
+    checkLoginSession();
+
+</script>
+
+</body>
+</html>

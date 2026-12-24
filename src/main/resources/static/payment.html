@@ -1,0 +1,352 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamLite Subscription</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            text-align: center;
+            padding: 40px 15px;
+        }
+
+        .container {
+            max-width: 500px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            color: #263b70;
+        }
+
+        .plan-button {
+            display: block;
+            width: 100%;
+            padding: 14px;
+            margin: 15px 0;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 6px;
+            background-color: #263b70;
+            color: white;
+        }
+
+        .plan-button:hover {
+            background-color: #405b9c;
+        }
+
+        .plan-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        #message {
+            margin-top: 20px;
+            font-weight: bold;
+            overflow-wrap: anywhere;
+        }
+
+        a {
+            display: inline-block;
+            margin-top: 15px;
+            color: #263b70;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>StreamLite</h1>
+        <h2>Choose Your Subscription</h2>
+
+        <p id="welcomeMessage">Checking login...</p>
+
+        <button class="plan-button" onclick="buyPlan(1)">
+            Basic - ₹199
+        </button>
+
+        <button class="plan-button" onclick="buyPlan(2)">
+            Standard - ₹399
+        </button>
+
+        <button class="plan-button" onclick="buyPlan(3)">
+            Premium - ₹599
+        </button>
+
+        <p id="message"></p>
+
+        <a href="dashboard.html">Back to Dashboard</a>
+
+    </div>
+
+    <!-- Razorpay Checkout Library -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+    <script>
+
+        const fullName = sessionStorage.getItem("fullName");
+
+        const message = document.getElementById("message");
+
+        const planButtons = document.querySelectorAll(".plan-button");
+
+        let isLoggedIn = false;
+        let isProcessing = false;
+
+        // STEP 1: Verify login using server session
+        async function checkLogin() {
+
+            try {
+
+                const response = await fetch("/api/users/me", {
+                    method: "GET",
+                    credentials: "same-origin"
+                });
+
+                if (!response.ok) {
+
+                    alert("Please login first.");
+
+                    window.location.href = "login.html";
+
+                    return;
+                }
+
+                const user = await response.json();
+
+                isLoggedIn = true;
+
+                document.getElementById("welcomeMessage").innerText =
+                    "Welcome, " + (fullName || "User");
+
+            } catch (error) {
+
+                message.innerText =
+                    "Unable to verify login. Please try again.";
+
+            }
+        }
+
+        // STEP 2: Disable or enable plan buttons
+        function setButtonsDisabled(disabled) {
+
+            planButtons.forEach(function(button) {
+                button.disabled = disabled;
+            });
+
+        }
+
+        // STEP 3: Buy subscription plan
+        async function buyPlan(planId) {
+
+            if (!isLoggedIn) {
+
+                message.innerText = "Please login first.";
+
+                return;
+            }
+
+            if (isProcessing) {
+                return;
+            }
+
+            isProcessing = true;
+
+            setButtonsDisabled(true);
+
+            message.innerText = "Creating payment order...";
+
+            try {
+
+                // Create payment order
+                const orderResponse = await fetch(
+                    "/api/payments/create-order",
+                    {
+                        method: "POST",
+
+                        credentials: "same-origin",
+
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+
+                        // User ID is obtained from server session
+                        body: JSON.stringify({
+                            planId: planId
+                        })
+                    }
+                );
+
+                if (!orderResponse.ok) {
+
+                    const errorText = await orderResponse.text();
+
+                    throw new Error(
+                        errorText || "Could not create payment order"
+                    );
+                }
+
+                const order = await orderResponse.json();
+
+                // Check Razorpay library
+                if (typeof window.Razorpay === "undefined") {
+
+                    throw new Error(
+                        "Razorpay Checkout library did not load. Check your internet connection."
+                    );
+                }
+
+                // Configure Razorpay Checkout
+                const options = {
+
+                    key: order.keyId,
+
+                    amount: order.amount,
+
+                    currency: order.currency,
+
+                    name: "StreamLite",
+
+                    description: "Subscription Payment",
+
+                    order_id: order.orderId,
+
+                    handler: async function(paymentResponse) {
+
+                        try {
+
+                            message.innerText =
+                                "Payment completed. Verifying payment...";
+
+                            // Verify payment in backend
+                            const verifyResponse = await fetch(
+                                "/api/payments/verify",
+                                {
+                                    method: "POST",
+
+                                    credentials: "same-origin",
+
+                                    headers: {
+                                        "Content-Type": "application/json"
+                                    },
+
+                                    body: JSON.stringify({
+
+                                        razorpayOrderId:
+                                            paymentResponse.razorpay_order_id,
+
+                                        razorpayPaymentId:
+                                            paymentResponse.razorpay_payment_id,
+
+                                        razorpaySignature:
+                                            paymentResponse.razorpay_signature
+
+                                    })
+                                }
+                            );
+
+                            const result = await verifyResponse.text();
+
+                            if (!verifyResponse.ok) {
+
+                                throw new Error(result);
+                            }
+
+                            message.innerText =
+                                "Payment verified successfully! Subscription activated.";
+
+                            const dashboardLink =
+                                document.createElement("a");
+
+                            dashboardLink.href = "dashboard.html";
+
+                            dashboardLink.innerText = "Go to Dashboard";
+
+                            message.appendChild(
+                                document.createElement("br")
+                            );
+
+                            message.appendChild(dashboardLink);
+
+                        } catch (error) {
+
+                            message.innerText =
+                                "Payment verification failed: " + error.message;
+
+                        } finally {
+
+                            isProcessing = false;
+
+                            setButtonsDisabled(false);
+
+                        }
+                    },
+
+                    modal: {
+
+                        ondismiss: function() {
+
+                            message.innerText =
+                                "Payment window closed.";
+
+                            isProcessing = false;
+
+                            setButtonsDisabled(false);
+
+                        }
+
+                    },
+
+                    theme: {
+                        color: "#263b70"
+                    }
+
+                };
+
+                // Open Razorpay Checkout
+                const razorpay = new window.Razorpay(options);
+
+                razorpay.on("payment.failed", function(response) {
+
+                    message.innerText =
+                        "Payment failed: " +
+                        response.error.description;
+
+                    isProcessing = false;
+
+                    setButtonsDisabled(false);
+
+                });
+
+                razorpay.open();
+
+            } catch (error) {
+
+                message.innerText = "Error: " + error.message;
+
+                isProcessing = false;
+
+                setButtonsDisabled(false);
+
+            }
+        }
+
+        // Check login when page loads
+        checkLogin();
+
+    </script>
+
+</body>
+</html>
